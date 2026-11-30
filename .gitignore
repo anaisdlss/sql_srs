@@ -4,3 +4,4 @@ venv/
 .vscode/
 test_db.py
 data/
+.streamlit/secrets.toml
