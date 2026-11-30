@@ -9,8 +9,25 @@ import pandas as pd
 # réinitialiser la base de données
 DB_PATH = "data/exercices_sql_tables.duckdb"
 
+# avant de tout effacer, on garde les dates de révision déjà enregistrées
+# (exercise_name -> last_reviewed) pour les remettre dans la nouvelle base
+saved_dates = {}
 if os.path.exists(DB_PATH):
+    old_con = duckdb.connect(DB_PATH, read_only=True)
+    try:
+        saved_dates = dict(
+            old_con.execute(
+                "SELECT exercise_name, last_reviewed FROM memory_state"
+            ).fetchall()
+        )
+    except duckdb.Error:
+        pass  # ancienne base sans table memory_state : rien à garder
+    old_con.close()
     os.remove(DB_PATH)
+
+# le dossier data/ est dans .gitignore : il n'existe pas sur Streamlit Cloud,
+# il faut le créer sinon DuckDB ne peut pas créer le fichier de la base
+os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
 
 con = duckdb.connect(
     database="data/exercices_sql_tables.duckdb",
@@ -217,200 +234,328 @@ data = {
     "question": [
         # cross_joins
         (
-            "Listez toutes les formules possibles qui associent une boisson et un "
-            "aliment."
+            "Un café propose des boissons (beverages) et des aliments (food_items). Il "
+            "veut créer des formules boisson + aliment. Listez toutes les formules "
+            "possibles."
         ),
-        "Listez toutes les combinaisons possibles de taille et de marque.",
         (
-            "Listez tous les créneaux d'un quart d'heure entre 8h et 12h (chaque heure "
-            "avec chaque quart d'heure)."
+            "Une boutique vend des vêtements de plusieurs marques (trademarks), chacun "
+            "disponible dans plusieurs tailles (sizes). Listez toutes les combinaisons "
+            "possibles de marque et de taille."
+        ),
+        (
+            "Un magasin veut une ligne par créneau d'un quart d'heure, entre 8h et 12h."
+            " La table hours contient les heures, la table quarters les minutes (0, 15,"
+            " 30, 45). Listez tous les créneaux."
         ),
         # inner_joins
-        "Affichez chaque commande avec son détail (produit et quantité).",
         (
-            "Affichez les clients qui ont passé commande, avec le détail de leurs "
-            "commandes."
+            "Une boutique en ligne stocke ses commandes (df_orders : quel client a "
+            "passé quelle commande) et leur détail (df_order_details : produit et "
+            "quantité de chaque commande). Affichez chaque commande avec son détail."
         ),
         (
-            "Affichez les commandes des clients avec les informations du produit "
-            "commandé, seulement quand le produit est connu."
+            "La table detailed_order contient les commandes avec leur détail, et "
+            "df_customers la liste des clients. Affichez les clients qui ont passé "
+            "commande, avec le détail de leurs commandes."
         ),
         (
-            "Les deux tables ont une colonne id qui vaut 1 partout. En vous servant de "
-            "cette colonne, listez toutes les associations boisson + aliment."
+            "La table order_client contient les commandes des clients, et df_products "
+            "le catalogue des produits (nom et prix). Affichez les commandes avec les "
+            "informations du produit commandé, seulement quand ce produit existe dans "
+            "le catalogue."
+        ),
+        (
+            "Un café propose des boissons (beverages_id) et des aliments "
+            "(food_items_id). Les deux tables ont une colonne id qui vaut 1 sur toutes "
+            "les lignes. En vous servant de cette colonne id, listez toutes les "
+            "associations boisson + aliment."
         ),
         # left_joins
         (
-            "Affichez toutes les commandes avec leur détail, en gardant toutes les "
-            "commandes."
+            "Une boutique en ligne stocke ses commandes (df_orders) et leur détail "
+            "(df_order_details : produit et quantité). Affichez toutes les commandes "
+            "avec leur détail, sans perdre aucune commande."
         ),
         (
+            "La table df_customers contient tous les clients, et detailed_order les "
+            "commandes avec leur détail. Certains clients n'ont jamais commandé. "
             "Affichez tous les clients avec le détail de leurs commandes, y compris "
             "ceux qui n'ont rien commandé."
         ),
         (
-            "Affichez les commandes des clients avec les informations du produit, en "
-            "gardant aussi les lignes dont le produit est inconnu."
+            "La table order_client_left contient les clients et leurs commandes, et "
+            "df_products le catalogue des produits. Un produit commandé n'existe pas "
+            "dans le catalogue. Affichez les commandes avec les informations du "
+            "produit, en gardant aussi les lignes dont le produit est inconnu."
         ),
         # full_outer_joins
         (
-            "Affichez tous les clients avec leur magasin, y compris ceux qui n'en ont "
-            "pas."
+            "Des clients (fo_customers) possèdent des magasins (fo_stores). Un client "
+            "n'a pas de magasin. Affichez tous les clients avec leur magasin, y compris"
+            " celui qui n'en a pas."
         ),
         (
-            "Affichez les clients et leurs magasins avec les produits vendus dans "
-            "chaque magasin, en gardant les clients sans magasin."
+            "La table fo_customer_stores contient les clients et leur magasin, et "
+            "fo_store_products les produits vendus dans chaque magasin. Affichez les "
+            "clients, leurs magasins et les produits vendus, en gardant les clients "
+            "sans magasin."
         ),
         (
-            "Ajoutez les informations des produits, en gardant à la fois les lignes "
-            "dont le produit est inconnu et les produits vendus dans aucun magasin."
+            "La table fo_stores_and_products contient les clients, leurs magasins et "
+            "les produits vendus, et fo_products le catalogue des produits. Certains "
+            "produits vendus ne sont pas au catalogue, et certains produits du "
+            "catalogue ne sont vendus nulle part. Rassemblez les deux tables en gardant"
+            " toutes ces lignes."
         ),
         # self_joins
         (
-            "Affichez chaque employé avec le nom de son manager, y compris ceux qui "
-            "n'en ont pas."
+            "La table df_employees liste les employés d'une entreprise. La colonne "
+            "manager_id contient l'employee_id du manager de chaque employé (vide pour "
+            "la directrice). Affichez chaque employé avec le nom de son manager, y "
+            "compris la directrice."
         ),
         (
-            "Retrouvez les clients venus deux jours de suite, avec leurs deux "
-            "commandes."
+            "La table df_sales contient les commandes d'un magasin : le client, le "
+            "numéro de commande et le jour (date, de 1 à 30). Retrouvez les clients "
+            "venus deux jours de suite, avec leur commande du premier jour et celle du "
+            "lendemain."
         ),
-        "Pour chaque réunion de Benjamin, listez les collègues présents avec lui.",
+        (
+            "La table meetings indique qui a participé à chaque réunion (une ligne par "
+            "participant) et la durée de la réunion. Pour chaque réunion de Benjamin, "
+            "listez les collègues présents avec lui et la durée de la réunion."
+        ),
         # case_when
         (
-            "Appliquez les augmentations : +10 % pour SALES, +5 % pour HR, +3 % pour "
-            "IT, rien pour les autres."
+            "La table wages contient le salaire et le département de chaque salarié. La"
+            " direction accorde une augmentation de 10 % au département SALES, 5 % à HR"
+            " et 3 % à IT, et rien aux autres. Calculez le nouveau salaire de chaque "
+            "salarié."
         ),
         (
-            "Les codes DISCOUNT10 et DISCOUNT20 donnent 10 % et 20 % de réduction sur "
-            "quantity x price_per_unit. Calculez le revenu après réduction pour chaque "
-            "discount_code."
+            "La table orders_discount contient des commandes : quantité, prix unitaire "
+            "et code promo éventuel. Le code DISCOUNT10 donne 10 % de réduction et "
+            "DISCOUNT20 en donne 20 % ; les autres codes ne donnent rien. Calculez le "
+            "chiffre d'affaires après réduction pour chaque code promo."
         ),
         (
-            "Avec les mêmes réductions, calculez le revenu total de toutes les "
-            "commandes."
+            "La table orders_discount contient des commandes : quantité, prix unitaire "
+            "et code promo éventuel. Le code DISCOUNT10 donne 10 % de réduction et "
+            "DISCOUNT20 en donne 20 % ; les autres codes ne donnent rien. Calculez le "
+            "chiffre d'affaires total après réduction, toutes commandes confondues."
         ),
         (
-            "Classez les salaires en Low (<= 50000), Medium (< 90000) et High. Pour "
-            "chaque département et chaque tranche, donnez le salaire moyen et le nombre"
-            " de personnes."
+            "La table wages_ranges contient le salaire et le département de chaque "
+            "salarié. On classe les salaires en trois tranches : Low (jusqu'à 50000), "
+            "Medium (moins de 90000) et High (le reste). Pour chaque département et "
+            "chaque tranche, donnez le salaire moyen et le nombre de salariés."
         ),
         # groupby
-        "Quel est le prix moyen des appartements dans chaque quartier ?",
         (
-            "Même question, mais les ventes sans quartier doivent apparaître sous le "
-            "nom 'inconnu'."
-        ),
-        "Quel est le panier moyen de chaque client ?",
-        (
-            "Quels clients ont un panier moyen supérieur au panier moyen de l'ensemble "
-            "des ventes ?"
+            "La table ventes_immo contient des ventes d'appartements à Lille : le "
+            "quartier et le prix. Le quartier est parfois inconnu. Quel est le prix de "
+            "vente moyen dans chaque quartier ?"
         ),
         (
-            "Quels clients ont dépensé au total plus que la moyenne des dépenses "
-            "totales par client ?"
+            "La table ventes_immo contient des ventes d'appartements à Lille : le "
+            "quartier et le prix. Le quartier est parfois inconnu. Calculez le prix "
+            "moyen par quartier, en regroupant les ventes sans quartier sous le nom "
+            "'inconnu'."
         ),
         (
-            "Quelle est la durée moyenne des réunions de Benjamin avec chacun de ses "
-            "collègues ?"
+            "La table ventes contient les achats des clients d'un magasin (un achat par"
+            " ligne). Quel est le panier moyen (montant moyen d'un achat) de chaque "
+            "client ?"
+        ),
+        (
+            "La table ventes contient les achats des clients d'un magasin (un achat par"
+            " ligne). Quels clients ont un panier moyen supérieur au montant moyen de "
+            "l'ensemble des achats ?"
+        ),
+        (
+            "La table ventes contient les achats des clients d'un magasin (un achat par"
+            " ligne). Calculez ce que chaque client a dépensé au total, puis gardez "
+            "ceux qui ont dépensé plus que la moyenne de ces totaux."
+        ),
+        (
+            "La table meetings indique qui a participé à chaque réunion (une ligne par "
+            "participant) et la durée de la réunion. Benjamin veut savoir avec qui il "
+            "passe ses réunions les plus longues. Calculez la durée moyenne de ses "
+            "réunions avec chacun de ses collègues."
         ),
         # grouping_sets
-        "Quelle part des ventes de chaque magasin vient du redbull ?",
         (
+            "La table store_sales contient les ventes de trois magasins, par produit. "
+            "Le directeur veut savoir quelle place prend le redbull. Pour chaque "
+            "magasin, donnez les ventes de redbull, les ventes totales et la part du "
+            "redbull dans les ventes."
+        ),
+        (
+            "La table store_sales contient les ventes de trois magasins, par produit. "
             "Dans un seul tableau, donnez les ventes de chaque produit dans chaque "
-            "magasin, et le total de chaque magasin (avec 'tous_produits' comme nom de "
-            "produit)."
+            "magasin, ainsi qu'une ligne de total par magasin (avec 'tous_produits' "
+            "comme nom de produit)."
         ),
         (
-            "Dans un seul tableau, donnez la population de chaque région par année, et "
-            "la population totale de chaque année (avec 'pays' comme région)."
-        ),
-        "Pour chaque année, quelle part de la population totale vit en IDF ?",
-        "Quel est le montant total remboursé pour chaque type de contrat ?",
-        (
-            "Quel est le montant total remboursé pour chaque type de contrat et chaque "
-            "type d'acte ?"
+            "La table population contient la population de trois régions (IDF, HDF, "
+            "PACA) de 2016 à 2020. Dans un seul tableau, donnez la population de chaque"
+            " région chaque année, ainsi qu'une ligne de total par année (avec 'pays' "
+            "comme région)."
         ),
         (
-            "Dans une seule colonne typologie, listez le total remboursé par type de "
-            "contrat, puis par type d'acte."
+            "La table population contient la population de trois régions (IDF, HDF, "
+            "PACA) de 2016 à 2020. Pour chaque année, donnez la population de l'IDF, la"
+            " population totale des trois régions et la part de l'IDF dans ce total."
         ),
         (
-            "Dans un seul tableau, donnez le total remboursé par type de contrat et, "
-            "séparément, par type d'acte, chacun dans sa propre colonne."
+            "La table health_refunds contient 1000 remboursements d'une mutuelle santé "
+            ": type de contrat, type d'acte, âge, sexe, année et montant remboursé. "
+            "Quel est le montant total remboursé pour chaque type de contrat ?"
         ),
         (
-            "Donnez le total remboursé par type de contrat et type d'acte, le sous-"
-            "total de chaque type de contrat et le total général."
+            "La table health_refunds contient 1000 remboursements d'une mutuelle santé "
+            ": type de contrat, type d'acte, âge, sexe, année et montant remboursé. "
+            "Quel est le montant total remboursé pour chaque combinaison de type de "
+            "contrat et de type d'acte ?"
         ),
         (
-            "Donnez le total remboursé pour toutes les combinaisons : par contrat et "
-            "acte, par contrat seul, par acte seul, et le total général."
+            "La table health_refunds contient 1000 remboursements d'une mutuelle santé."
+            " Dans une seule colonne typologie, listez le montant total remboursé pour "
+            "chaque type de contrat, puis pour chaque type d'acte, les uns sous les "
+            "autres."
         ),
         (
-            "Donnez le total remboursé avec tous les sous-totaux, du plus détaillé "
-            "(contrat, acte, âge, sexe, année) jusqu'au total général."
+            "La table health_refunds contient 1000 remboursements d'une mutuelle santé."
+            " Dans un seul tableau, donnez le montant total remboursé par type de "
+            "contrat et, séparément, par type d'acte, chacun dans sa propre colonne."
+        ),
+        (
+            "La table health_refunds contient 1000 remboursements d'une mutuelle santé."
+            " Donnez le montant total remboursé par type de contrat et type d'acte, "
+            "puis le sous-total de chaque type de contrat, et enfin le total général."
+        ),
+        (
+            "La table health_refunds contient 1000 remboursements d'une mutuelle santé."
+            " Donnez le montant total remboursé pour toutes les combinaisons possibles "
+            ": par contrat et acte, par contrat seul, par acte seul, et le total "
+            "général."
+        ),
+        (
+            "La table health_refunds contient 1000 remboursements d'une mutuelle santé."
+            " Donnez le montant total remboursé avec tous les sous-totaux, du niveau le"
+            " plus détaillé (contrat, acte, tranche d'âge, sexe, année) en remontant "
+            "niveau par niveau jusqu'au total général."
         ),
         # window_functions
-        "Combien y a-t-il eu de visiteurs au total sur la période ?",
         (
-            "Gardez toutes les lignes et ajoutez sur chacune le total des visiteurs de "
-            "la période."
-        ),
-        "Ajoutez le nombre de visiteurs cumulé depuis le premier jour.",
-        (
-            "Ajoutez la moyenne des visiteurs depuis le premier jour jusqu'au jour de "
-            "la ligne."
+            "La table capteurs contient le nombre de visiteurs comptés chaque jour à "
+            "l'entrée d'un magasin (porte_a), en août 2023. Combien de visiteurs sont "
+            "venus au total sur la période ?"
         ),
         (
-            "Pour chaque jour, calculez la moyenne des ventes sur 5 jours centrés sur "
-            "ce jour (2 avant, 2 après)."
+            "La table capteurs contient le nombre de visiteurs comptés chaque jour à "
+            "l'entrée d'un magasin. Gardez toutes les lignes, et ajoutez sur chacune le"
+            " nombre total de visiteurs de la période."
         ),
         (
-            "Ajoutez la moyenne des visiteurs sur les 7 dernières lignes, jour courant "
-            "inclus."
-        ),
-        "Gardez tous les salariés et ajoutez le salaire moyen de leur département.",
-        (
-            "Ajoutez le salaire maximum du département et une colonne qui indique si le"
-            " salarié a ce salaire maximum."
+            "La table capteurs contient le nombre de visiteurs comptés chaque jour à "
+            "l'entrée d'un magasin. Ajoutez sur chaque ligne le nombre de visiteurs "
+            "cumulé depuis le premier jour jusqu'à ce jour."
         ),
         (
-            "Pour chaque jour, calculez la moyenne des visiteurs des 7 derniers mêmes "
-            "jours de la semaine (jour courant inclus), puis un seuil égal à 80 % de "
-            "cette moyenne."
-        ),
-        "Ajoutez le nombre de visiteurs du même jour de la semaine précédente.",
-        (
-            "Ajoutez aussi l'évolution par rapport à la semaine précédente : "
-            "(visiteurs_count - visiteurs de la semaine précédente) / visiteurs de la "
-            "semaine précédente."
+            "La table capteurs contient le nombre de visiteurs comptés chaque jour à "
+            "l'entrée d'un magasin. Ajoutez sur chaque ligne la moyenne des visiteurs "
+            "depuis le premier jour jusqu'à ce jour."
         ),
         (
-            "Numérotez les salariés de chaque sexe de 1 à n, du salaire le plus haut au"
-            " plus bas, sans ex aequo (à salaire égal, par ordre alphabétique du nom)."
+            "La table daily_sales contient les ventes d'un magasin pour chaque jour de "
+            "septembre 2023. Pour lisser les variations, calculez pour chaque jour la "
+            "moyenne des ventes sur 5 jours : les 2 jours d'avant, le jour lui-même et "
+            "les 2 jours d'après."
         ),
         (
-            "Numérotez les salariés de chaque département de 1 à n, du salaire le plus "
-            "haut au plus bas, sans ex aequo (à salaire égal, par ordre alphabétique du"
-            " nom)."
+            "La table capteurs contient le nombre de visiteurs comptés chaque jour à "
+            "l'entrée d'un magasin. Ajoutez sur chaque ligne la moyenne des visiteurs "
+            "sur les 7 derniers jours d'ouverture, ce jour compris."
         ),
         (
-            "Classez les salariés de chaque sexe du salaire le plus haut au plus bas. "
-            "Deux salaires égaux ont le même rang, et le rang suivant ne saute pas de "
-            "numéro."
+            "La table wages contient le salaire et le département de chaque salarié. "
+            "Gardez tous les salariés, et ajoutez sur chaque ligne le salaire moyen de "
+            "son département."
         ),
         (
-            "Pour chaque porte et chaque jour de la semaine, ajoutez la moyenne des "
-            "visiteurs depuis la première date jusqu'à la date de la ligne."
+            "La table wages contient le salaire et le département de chaque salarié. "
+            "Ajoutez sur chaque ligne le salaire le plus élevé du département, et une "
+            "colonne qui indique si le salarié touche ce salaire maximum."
         ),
         (
-            "À partir de la moyenne de l'exercice précédent, classez les portes chaque "
-            "jour (la plus fréquentée en 1)."
+            "La table capteurs contient le nombre de visiteurs comptés chaque jour à "
+            "l'entrée d'un magasin (weekday : 2 = mardi ... 7 = samedi). La "
+            "fréquentation dépend du jour de la semaine. Pour chaque jour, calculez la "
+            "moyenne des visiteurs sur les 7 derniers jours de la même journée de la "
+            "semaine (ce jour compris), puis un seuil d'alerte égal à 80 % de cette "
+            "moyenne."
+        ),
+        (
+            "La table capteurs contient le nombre de visiteurs comptés chaque jour à "
+            "l'entrée d'un magasin (weekday : 2 = mardi ... 7 = samedi). Pour comparer "
+            "chaque jour au même jour de la semaine précédente, ajoutez sur chaque "
+            "ligne le nombre de visiteurs de ce jour-là (par exemple, pour un samedi, "
+            "celui du samedi d'avant)."
+        ),
+        (
+            "La table capteurs contient le nombre de visiteurs comptés chaque jour à "
+            "l'entrée d'un magasin (weekday : 2 = mardi ... 7 = samedi). Pour chaque "
+            "jour, ajoutez le nombre de visiteurs du même jour de la semaine "
+            "précédente, puis l'évolution : (visiteurs du jour - visiteurs de la "
+            "semaine précédente) / visiteurs de la semaine précédente."
+        ),
+        (
+            "La table wages_ranking contient le salaire, le département et le sexe de "
+            "chaque salarié. Numérotez les salariés de chaque sexe de 1 à n, du salaire"
+            " le plus élevé au plus bas, sans ex aequo : à salaire égal, par ordre "
+            "alphabétique du nom."
+        ),
+        (
+            "La table wages_ranking contient le salaire, le département et le sexe de "
+            "chaque salarié. Numérotez les salariés de chaque département de 1 à n, du "
+            "salaire le plus élevé au plus bas, sans ex aequo : à salaire égal, par "
+            "ordre alphabétique du nom."
+        ),
+        (
+            "La table wages_ranking contient le salaire, le département et le sexe de "
+            "chaque salarié. Plusieurs salariés gagnent la même chose. Classez les "
+            "salariés de chaque sexe du salaire le plus élevé au plus bas : deux "
+            "salaires égaux ont la même place, et la place suivante ne saute pas de "
+            "numéro (1, 2, 2, 3...)."
+        ),
+        (
+            "La table capteurs_two_doors contient le nombre de visiteurs comptés chaque"
+            " jour aux deux entrées d'un magasin (porte_a et porte_b). Pour chaque "
+            "porte et chaque jour de la semaine, ajoutez la moyenne des visiteurs "
+            "depuis la première date jusqu'à la date de la ligne."
+        ),
+        (
+            "La table capteurs_two_doors contient le nombre de visiteurs comptés chaque"
+            " jour aux deux entrées d'un magasin (porte_a et porte_b). Calculez "
+            "d'abord, pour chaque porte et chaque jour de la semaine, la moyenne des "
+            "visiteurs depuis la première date jusqu'à la date de la ligne. Puis, "
+            "chaque jour, classez les deux portes selon cette moyenne (la plus "
+            "fréquentée en 1)."
         ),
     ],
     "last_reviewed": ["1970-01-01"] * 53,
 }
 memory_state_df = pd.DataFrame(data)
+
+# remettre les dates des exercices déjà révisés (les nouveaux restent en 1970)
+memory_state_df["last_reviewed"] = [
+    saved_dates.get(name, date)
+    for name, date in zip(
+        memory_state_df["exercise_name"], memory_state_df["last_reviewed"]
+    )
+]
 con.execute("CREATE TABLE IF NOT EXISTS memory_state AS SELECT * FROM memory_state_df")
 
 
