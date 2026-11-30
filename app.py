@@ -9,12 +9,93 @@ import duckdb
 import pandas as pd
 import streamlit as st
 
-# créer la base seulement si elle n'existe pas encore
-# (sinon elle serait recréée à chaque interaction Streamlit)
-if not os.path.exists("data/exercices_sql_tables.duckdb"):
-    subprocess.run([sys.executable, "init_db.py"], check=True)
+DB_PATH = "data/exercices_sql_tables.duckdb"
+MD_DATABASE = "sql_srs"  # base MotherDuck qui garde les dates de révision
 
-con = duckdb.connect("data/exercices_sql_tables.duckdb", read_only=False)
+
+def get_motherduck_token() -> str | None:
+    """
+    Return the MotherDuck token, or None if there is none.
+
+    It is read from the Streamlit secrets (.streamlit/secrets.toml in local,
+    "Secrets" in the settings on Streamlit Cloud), or from the
+    motherduck_token environment variable.
+    """
+    try:
+        token = st.secrets.get("motherduck_token")
+    except Exception:  # pas de fichier secrets.toml : pas de token
+        token = None
+    return token or os.environ.get("motherduck_token")
+
+
+@st.cache_resource
+def get_connection() -> tuple[duckdb.DuckDBPyConnection, str, str | None]:
+    """
+    Open the database once for the whole app.
+
+    Steps:
+        1. Create the local database with init_db.py if it does not exist
+           (on Streamlit Cloud, it is lost at every restart: not a problem,
+           the exercise tables never change).
+        2. If a MotherDuck token exists, store the review dates in the
+           MotherDuck table sql_srs.main.review_dates, which survives
+           restarts. New exercises are added to it with their initial date.
+        3. Create the "exercises" view: exercises of memory_state with
+           their review date (from MotherDuck, or local without token).
+
+    Returns:
+        tuple: the connection, the table where review dates are written,
+        and an error message if MotherDuck could not be used (else None).
+    """
+    if not os.path.exists(DB_PATH):
+        subprocess.run([sys.executable, "init_db.py"], check=True)
+    connection = duckdb.connect(DB_PATH, read_only=False)
+
+    dates_table = "memory_state"  # par défaut : dates dans la base locale
+    error = None
+    token = get_motherduck_token()
+    if token:
+        try:
+            os.environ["motherduck_token"] = token
+            connection.execute("ATTACH 'md:'")
+            connection.execute(f"CREATE DATABASE IF NOT EXISTS {MD_DATABASE}")
+            md_table = f"{MD_DATABASE}.main.review_dates"
+            connection.execute(f"""
+                CREATE TABLE IF NOT EXISTS {md_table} (
+                    exercise_name VARCHAR PRIMARY KEY,
+                    last_reviewed VARCHAR
+                )
+            """)
+            # ajoute les nouveaux exercices, sans toucher aux dates existantes
+            connection.execute(f"""
+                INSERT INTO {md_table}
+                SELECT exercise_name, last_reviewed FROM memory_state
+                WHERE exercise_name NOT IN (SELECT exercise_name FROM {md_table})
+            """)
+            dates_table = md_table
+        except duckdb.Error as e:
+            error = str(e)
+
+    if dates_table == "memory_state":
+        connection.execute(
+            "CREATE OR REPLACE TEMP VIEW exercises AS SELECT * FROM memory_state"
+        )
+    else:
+        connection.execute(f"""
+            CREATE OR REPLACE TEMP VIEW exercises AS
+            SELECT m.* EXCLUDE (last_reviewed), d.last_reviewed
+            FROM memory_state AS m
+            JOIN {dates_table} AS d USING (exercise_name)
+        """)
+    return connection, dates_table, error
+
+
+con, DATES_TABLE, md_error = get_connection()
+if md_error:
+    st.warning(
+        "MotherDuck indisponible, les dates sont gardées en local "
+        f"(perdues au redémarrage) : {md_error}"
+    )
 
 
 # commandes SQL à repérer dans les solutions, pour donner un indice
@@ -122,7 +203,7 @@ def select_theme_and_exercices() -> pd.DataFrame:
         exercise to review first). Empty if no theme is selected.
     """
     available_theme = (
-        con.execute("SELECT DISTINCT theme FROM memory_state ORDER BY theme")
+        con.execute("SELECT DISTINCT theme FROM exercises ORDER BY theme")
         .df()["theme"]
         .tolist()
     )
@@ -135,11 +216,9 @@ def select_theme_and_exercices() -> pd.DataFrame:
         placeholder="Select a theme",
     )
     if theme == "all":
-        exercice = con.execute("SELECT * FROM memory_state").df()
+        exercice = con.execute("SELECT * FROM exercises").df()
     else:
-        exercice = con.execute(
-            "SELECT * FROM memory_state WHERE theme = ?", [theme]
-        ).df()
+        exercice = con.execute("SELECT * FROM exercises WHERE theme = ?", [theme]).df()
 
     # graine aléatoire mémorisée : le tirage ne change pas à chaque rerun
     if "seed" not in st.session_state:
@@ -230,7 +309,7 @@ try:
     def review_later(n_jours: int, exercice_name: str) -> None:
         next_date = date.today() + timedelta(days=n_jours)
         con.execute(
-            "UPDATE memory_state SET last_reviewed = ? WHERE exercise_name = ?",
+            f"UPDATE {DATES_TABLE} SET last_reviewed = ? WHERE exercise_name = ?",
             [next_date, exercice_name],
         )
         st.session_state["user_input"] = ""  # vide la zone de texte
