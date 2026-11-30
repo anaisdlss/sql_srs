@@ -40,9 +40,6 @@ def get_connection() -> tuple[duckdb.DuckDBPyConnection, str, str | None]:
         2. If a MotherDuck token exists, store the review dates in the
            MotherDuck table sql_srs.main.review_dates, which survives
            restarts. New exercises are added to it with their initial date.
-        3. Create the "exercises" view: exercises of memory_state with
-           their review date (from MotherDuck, or local without token).
-
     Returns:
         tuple: the connection, the table where review dates are written,
         and an error message if MotherDuck could not be used (else None).
@@ -76,21 +73,27 @@ def get_connection() -> tuple[duckdb.DuckDBPyConnection, str, str | None]:
         except duckdb.Error as e:
             error = str(e)
 
-    if dates_table == "memory_state":
-        connection.execute(
-            "CREATE OR REPLACE TEMP VIEW exercises AS SELECT * FROM memory_state"
-        )
-    else:
-        connection.execute(f"""
-            CREATE OR REPLACE TEMP VIEW exercises AS
-            SELECT m.* EXCLUDE (last_reviewed), d.last_reviewed
-            FROM memory_state AS m
-            JOIN {dates_table} AS d USING (exercise_name)
-        """)
     return connection, dates_table, error
 
 
-con, DATES_TABLE, md_error = get_connection()
+shared_con, DATES_TABLE, md_error = get_connection()
+
+# la connexion est partagée par tous les visiteurs : une connexion DuckDB
+# refuse deux requêtes en même temps ("connection is busy"), donc chaque
+# exécution du script utilise son propre curseur
+con = shared_con.cursor()
+
+# vue "exercises" : les exercices avec leur date de révision
+# (une vue TEMP n'existe que dans le curseur qui la crée, d'où le faire ici)
+if DATES_TABLE == "memory_state":
+    con.execute("CREATE OR REPLACE TEMP VIEW exercises AS SELECT * FROM memory_state")
+else:
+    con.execute(f"""
+        CREATE OR REPLACE TEMP VIEW exercises AS
+        SELECT m.* EXCLUDE (last_reviewed), d.last_reviewed
+        FROM memory_state AS m
+        JOIN {DATES_TABLE} AS d USING (exercise_name)
+    """)
 if md_error:
     st.warning(
         "MotherDuck indisponible, les dates sont gardées en local "
